@@ -1,97 +1,228 @@
 #include "PhoneBook.h"
-#include <fstream>
-#include <algorithm>
-#include <iostream>
+#include <QFile>
+#include <QTextStream>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QVariant>
+#include <QDebug>
 
-PhoneBook::PhoneBook(string file) {
-    fileName = file;
-    load(); 
-}
 
-void PhoneBook::add(Contact c) {
-    contacts.push_back(c);
-    save(); 
-}
 
-void PhoneBook::remove(int index) {
-    if (index >= 0 && index < contacts.size()) {
-        contacts.erase(contacts.begin() + index);
-        save();
+
+
+PhoneBook::PhoneBook(QString pathOrDbName, bool useDb) {
+    this->isDbMode = useDb;
+    if (isDbMode) {
+        connectToDb(pathOrDbName);
+    } else {
+        filePath = pathOrDbName;
+        loadFromFile();
     }
 }
 
-void PhoneBook::edit(int index, Contact c) {
-    if (index >= 0 && index < contacts.size()) {
-        contacts[index] = c;
-        save();
+
+
+
+
+
+
+
+PhoneBook::~PhoneBook() {
+    if (isDbMode) { if (db.isOpen()) db.close(); }
+    else { saveToFile(); }
+}
+
+
+
+
+
+
+bool PhoneBook::connectToDb(QString dbName) {
+    db = QSqlDatabase::addDatabase("QPSQL");
+    db.setHostName("localhost");
+    db.setDatabaseName(dbName);
+    if (!db.open()) {
+        qDebug() << "Ошибка БД:" << db.lastError().text();
+        return false;
     }
+    return true;
 }
 
-void PhoneBook::sortData(int mode) {
-    sort(contacts.begin(), contacts.end(), [mode](const Contact& a, const Contact& b) {
-        if (mode == 1) return a.lastName < b.lastName;
-        return a.firstName < b.firstName;
-    });
-}
 
-vector<int> PhoneBook::search(string query) {
-    vector<int> resultIndices;
-    for (size_t i = 0; i < contacts.size(); ++i) {
-        
-        bool found = false;
-        if (contacts[i].lastName.find(query) != string::npos) found = true;
-        else if (contacts[i].firstName.find(query) != string::npos) found = true;
-        else if (contacts[i].email.find(query) != string::npos) found = true;
-        else {
-            for (auto& p : contacts[i].phones) {
-                if (p.number.find(query) != string::npos) {
-                    found = true; 
-                    break; 
-                }
+
+
+
+
+
+
+void PhoneBook::add(const Contact &c) {
+    if (isDbMode) {
+        QSqlQuery query;
+        query.prepare("INSERT INTO contacts (first_name, last_name, patronymic, address, birth_date, email) VALUES (:fn, :ln, :pat, :addr, :bd, :em) RETURNING id");
+        query.bindValue(":fn", c.firstName); query.bindValue(":ln", c.lastName); query.bindValue(":pat", c.patronymic);
+        query.bindValue(":addr", c.address); query.bindValue(":bd", c.birthDate); query.bindValue(":em", c.email);
+
+        if (query.exec() && query.next()) {
+            int newId = query.value(0).toInt();
+            for (const auto& phone : c.phones) {
+                QSqlQuery qPhone;
+                qPhone.prepare("INSERT INTO phones (contact_id, type, number) VALUES (:cid, :type, :num)");
+                qPhone.bindValue(":cid", newId); qPhone.bindValue(":type", phone.type); qPhone.bindValue(":num", phone.number);
+                qPhone.exec();
             }
         }
-        
-        if (found) resultIndices.push_back(i);
-    }
-    return resultIndices;
-}
-
-void PhoneBook::save() {
-    ofstream out(fileName);
-    if (out.is_open()) {
-        for (auto& c : contacts) {
-            out << c.serialize() << endl;
-        }
-        out.close();
     } else {
-        cerr << "Ошибка записи в файл!" << endl;
+        cache.append(c);
+        saveToFile();
     }
 }
 
-void PhoneBook::load() {
-    contacts.clear();
-    ifstream in(fileName);
-    if (!in.is_open()) return; 
-    string line;
-    while (getline(in, line)) {
-        if (line.empty()) continue;
+
+
+
+
+
+
+
+void PhoneBook::edit(int id, const Contact &c) {
+    if (isDbMode) {
+        QSqlQuery query;
+        query.prepare("UPDATE contacts SET first_name=:fn, last_name=:ln, patronymic=:pat, address=:addr, birth_date=:bd, email=:em WHERE id=:id");
+        query.bindValue(":fn", c.firstName); query.bindValue(":ln", c.lastName); query.bindValue(":pat", c.patronymic);
+        query.bindValue(":addr", c.address); query.bindValue(":bd", c.birthDate); query.bindValue(":em", c.email); query.bindValue(":id", id);
+        query.exec();
+
+        QSqlQuery delPh; delPh.prepare("DELETE FROM phones WHERE contact_id=:id");
+        delPh.bindValue(":id", id); delPh.exec();
+
+        for (const auto& phone : c.phones) {
+            QSqlQuery qPh;
+            qPh.prepare("INSERT INTO phones (contact_id, type, number) VALUES (:cid, :type, :num)");
+            qPh.bindValue(":cid", id); qPh.bindValue(":type", phone.type); qPh.bindValue(":num", phone.number);
+            qPh.exec();
+        }
+    } else {
+        if (id >= 0 && id < cache.size()) { cache[id] = c; saveToFile(); }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+void PhoneBook::remove(int id) {
+    if (isDbMode) {
+        QSqlQuery query; query.prepare("DELETE FROM contacts WHERE id = :id");
+        query.bindValue(":id", id); query.exec();
+    } else {
+        if (id >= 0 && id < cache.size()) { cache.removeAt(id); saveToFile(); }
+    }
+}
+
+
+
+
+
+
+
+
+QList<int> PhoneBook::search(QString text) {
+    QList<int> result;
+    if (isDbMode) {
+        QSqlQuery query;
+        query.prepare("SELECT id FROM contacts WHERE first_name ILIKE :t OR last_name ILIKE :t");
+        query.bindValue(":t", "%" + text + "%");
+        if (query.exec()) { while (query.next()) result.append(query.value(0).toInt()); }
+    } else {
+        for(int i=0; i<cache.size(); i++) {
+            if (cache[i].lastName.contains(text, Qt::CaseInsensitive) || cache[i].firstName.contains(text, Qt::CaseInsensitive))
+                result.append(i);
+        }
+    }
+    return result;
+}
+
+
+
+
+
+
+
+
+
+
+
+
+Contact PhoneBook::get(int id) {
+    Contact c;
+    if (isDbMode) {
+        QSqlQuery query; query.prepare("SELECT * FROM contacts WHERE id = :id");
+        query.bindValue(":id", id);
+        if (query.exec() && query.next()) {
+            c.firstName = query.value("first_name").toString();
+            c.lastName = query.value("last_name").toString();
+            c.patronymic = query.value("patronymic").toString();
+            c.address = query.value("address").toString();
+            c.birthDate = query.value("birth_date").toString();
+            c.email = query.value("email").toString();
+        }
+        QSqlQuery qPh; qPh.prepare("SELECT type, number FROM phones WHERE contact_id = :id");
+        qPh.bindValue(":id", id);
+        if (qPh.exec()) {
+            while(qPh.next()) {
+                PhoneNumber pn; pn.type = qPh.value("type").toString(); pn.number = qPh.value("number").toString();
+                c.phones.append(pn);
+            }
+        }
+    } else {
+        if (id >= 0 && id < cache.size()) c = cache[id];
+    }
+    return c;
+}
+
+
+
+
+
+
+
+void PhoneBook::loadFromFile() {
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return;
+    QTextStream in(&file);
+    cache.clear();
+
+    while (!in.atEnd()) {
+        QString line = in.readLine();
+        if (line.trimmed().isEmpty()) continue;
         Contact c;
-        c.deserialize(line);
-        contacts.push_back(c);
+        c.loadFromFileString(line);
+        if (!c.lastName.isEmpty() || !c.firstName.isEmpty()) {
+            cache.append(c);
+        }
     }
-    in.close();
+    file.close();
 }
 
-void PhoneBook::printAll() {
-    if (contacts.empty()) {
-        cout << "Справочник пуст.\n";
-        return;
-    }
-    for (size_t i = 0; i < contacts.size(); ++i) {
-        cout << "ID: " << i << " | ";
-        contacts[i].print();
-    }
-}
 
-int PhoneBook::size() { return contacts.size(); }
-Contact PhoneBook::get(int index) { return contacts[index]; }
+
+
+
+void PhoneBook::saveToFile() {
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) return;
+
+    QTextStream out(&file);
+
+    for (const Contact &c : cache) {
+
+        out << c.formatForFile() << "\n";
+    }
+
+    file.close();
+}
