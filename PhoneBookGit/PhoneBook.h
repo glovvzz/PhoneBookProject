@@ -1,30 +1,31 @@
-#pragma once
+#ifndef PHONEBOOK_H
+#define PHONEBOOK_H
 #include "Contact.h"
-#include <vector>
-#include <string>
+#include <QList>
+#include <QString>
+#include <QSqlDatabase>
+
+
+
 
 class PhoneBook {
-private:
-    vector<Contact> contacts;
-    string fileName;
-
 public:
-    PhoneBook(string file);
-    
-    void add(Contact c);
-    void remove(int index);
-    void edit(int index, Contact c);
-    
-    
-    void sortData(int mode);
-    
-    
-    vector<int> search(string query);
-    
-    void save();
-    void load();
-    
-    void printAll();
-    int size();
-    Contact get(int index);
+    PhoneBook(QString pathOrDbName, bool useDb = false);
+    ~PhoneBook();
+    void add(const Contact& contact);
+    void edit(int id, const Contact& contact);
+    void remove(int id);
+    QList<int> search(QString query);
+    Contact get(int id);
+
+private:
+    QString filePath;
+    QList<Contact> cache;
+    bool isDbMode;
+    QSqlDatabase db;
+
+    void loadFromFile();
+    void saveToFile();
+    bool connectToDb(QString dbName);
 };
+#endif

@@ -1,15 +1,16 @@
-#pragma once
-#include <string>
+#ifndef VALIDATOR_H
+#define VALIDATOR_H
 
-using namespace std;
+#include <QString>
 
 class Validator {
 public:
-    
-    static string trim(const string& str);
-    
-    static bool isValidName(string name);   
-    static bool isValidPhone(string phone); 
-    static bool isValidEmail(string email);
-    static bool isValidDate(string date);  
+    static QString trim(const QString& str);
+
+    static bool isValidName(const QString& name);
+    static bool isValidPhone(const QString& phone);
+    static bool isValidEmail(const QString& email);
+    static bool isValidDate(const QString& date);
 };
+
+#endif

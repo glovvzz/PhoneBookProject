@@ -1,66 +1,96 @@
 #include "Contact.h"
-#include <sstream>
+#include <QStringList>
+
+
+
+
+
 
 Contact::Contact() {}
 
 
-string Contact::serialize() {
-    stringstream ss;
-    ss << lastName << ";" << firstName << ";" << patronymic << ";"
-       << address << ";" << birthDate << ";" << email << ";";
-    
-    
-    for (size_t i = 0; i < phones.size(); ++i) {
-        ss << phones[i].type << ":" << phones[i].number;
-        if (i < phones.size() - 1) ss << ",";
+
+
+
+
+
+QString Contact::formatForFile() const {
+    QString result;
+
+    result = lastName + ";" + firstName + ";" + patronymic + ";"
+             + address + ";" + birthDate + ";" + email + ";";
+
+
+    QStringList phoneStrings;
+    for (const auto& pn : phones) {
+        phoneStrings.append(pn.type + ":" + pn.number);
     }
-    return ss.str();
+
+    result += phoneStrings.join(",");
+
+    return result;
 }
 
-void Contact::deserialize(string line) {
+
+
+
+
+
+
+
+
+void Contact::loadFromFileString(const QString& line) {
     phones.clear();
-    stringstream ss(line);
-    string segment;
-    vector<string> data;
 
-    
-    while (getline(ss, segment, ';')) {
-        data.push_back(segment);
-    }
+    QStringList parts = line.split(";", Qt::KeepEmptyParts);
 
-    if (data.size() < 6) return; 
+    if (parts.size() < 6) return;
 
-    lastName = data[0];
-    firstName = data[1];
-    patronymic = data[2];
-    address = data[3];
-    birthDate = data[4];
-    email = data[5];
+    lastName = parts[0];
+    firstName = parts[1];
+    patronymic = parts[2];
+    address = parts[3];
+    birthDate = parts[4];
+    email = parts[5];
 
-    
-    if (data.size() > 6 && !data[6].empty()) {
-        stringstream phonesStream(data[6]);
-        string phonePair;
-        
-        while (getline(phonesStream, phonePair, ',')) {
-            size_t delimPos = phonePair.find(':');
-            if (delimPos != string::npos) {
+
+    if (parts.size() > 6 && !parts[6].isEmpty()) {
+        QString phonesStr = parts[6];
+        QStringList phonePairs = phonesStr.split(",");
+        for (const QString& pair : phonePairs) {
+            QStringList pnParts = pair.split(":");
+            if (pnParts.size() == 2) {
                 PhoneNumber pn;
-                pn.type = phonePair.substr(0, delimPos);
-                pn.number = phonePair.substr(delimPos + 1);
-                phones.push_back(pn);
+                pn.type = pnParts[0];
+                pn.number = pnParts[1];
+                phones.append(pn);
             }
         }
     }
 }
 
-void Contact::print() {
-    cout << lastName << " " << firstName << " " << patronymic << endl;
-    cout << "Дата рожд: " << birthDate << " | Email: " << email << endl;
-    cout << "Адрес: " << address << endl;
-    cout << "Телефоны: ";
-    for (auto& p : phones) {
-        cout << "[" << p.type << ": " << p.number << "] ";
+
+
+
+
+
+
+
+
+
+
+
+
+QString Contact::toString() const {
+    QString str = lastName + " " + firstName;
+    if (!patronymic.isEmpty()) str += " " + patronymic;
+
+    str += "\nДата рожд: " + birthDate + " | Email: " + email;
+    str += "\nАдрес: " + address;
+    str += "\nТелефоны: ";
+
+    for (const auto& pn : phones) {
+        str += "[" + pn.type + ": " + pn.number + "] ";
     }
-    cout << "\n-----------------------------------\n";
+    return str;
 }

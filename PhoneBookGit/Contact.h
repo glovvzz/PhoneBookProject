@@ -1,33 +1,33 @@
-#pragma once
-#include <string>
-#include <vector>
-#include <iostream>
+#ifndef CONTACT_H
+#define CONTACT_H
 
-using namespace std;
-
+#include <QString>
+#include <QList>
 
 struct PhoneNumber {
-    string type;  
-    string number;
+    QString type;
+    QString number;
 };
 
 class Contact {
 public:
-    string firstName;
-    string lastName;
-    string patronymic;
-    string address;
-    string birthDate; 
-    string email;
-    vector<PhoneNumber> phones;
+    QString firstName;
+    QString lastName;
+    QString patronymic;
+    QString address;
+    QString birthDate;
+    QString email;
+    QList<PhoneNumber> phones;
 
     Contact();
-    
-    
-    string serialize();
-    
-    void deserialize(string line);
-    
-    
-    void print();
+
+    QString formatForFile() const;
+
+
+    void loadFromFileString(const QString& line);
+
+
+    QString toString() const;
 };
+
+#endif
